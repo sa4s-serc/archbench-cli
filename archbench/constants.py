@@ -19,6 +19,9 @@ class TaskType(Enum):
     DIAGRAM = "diagram"              # Architecture View Generation
 
 
+# Tasks may declare "self_reported_metrics": metrics the harness cannot compute
+# itself and therefore reads from the predictions file when a submission supplies
+# them. They are reported alongside the computed ones but flagged as unverified.
 TASKS = {
     TaskType.ADR.value: {
         "name": "Architecture Decision Record Generation",
@@ -30,8 +33,14 @@ TASKS = {
     TaskType.SERVERLESS.value: {
         "name": "Serverless Component Generation",
         "description": "Generate serverless functions from specifications",
-        "metrics": ["codebase_tests", "function_tests", "codebleu", "cyclomatic_complexity"],
-        "primary_metric": "function_tests",
+        "metrics": [
+            "codebase_tests", "function_tests", "sloc", "cyclomatic_complexity",
+            "cognitive_complexity", "halstead_volume", "codebleu",
+        ],
+        # Test pass rates need the host repository's own suite, so the primary
+        # metric is the strongest signal the harness computes on its own
+        "primary_metric": "codebleu",
+        "self_reported_metrics": ["codebase_tests", "function_tests"],
         "dataset": "sa4s-serc/archbench-serverless",
     },
     TaskType.DYNAMIC.value: {
@@ -76,6 +85,15 @@ KEY_TRACE_LINKS = "trace_links"
 KEY_DOCUMENTATION = "documentation"
 KEY_CODE_ARTIFACTS = "code_artifacts"
 
+# Serverless-specific keys
+KEY_CODEBASE_README = "codebase_readme"           # Raw codebase README (type 1 context)
+KEY_CODEBASE_SUMMARY = "codebase_summary"         # LLM-generated codebase summary (type 2/3 context)
+KEY_FUNCTION_DESCRIPTION = "function_description"  # Description of the function to generate
+KEY_REFERENCE_FUNCTION = "reference_function"      # Original function source (reference)
+KEY_LANGUAGE = "language"                          # Implementation language of the codebase
+KEY_FUNCTION_NAME = "function_name"                # File name of the function under generation
+KEY_EXAMPLES = "examples"                          # Few-shot example functions (type 3)
+
 # Diagram-specific keys
 KEY_SUMMARY = "summary"                     # Repository summary (inference input)
 KEY_CONCERN = "concern"                     # Architectural concern to capture
@@ -101,6 +119,18 @@ class TraceabilityInstance(TypedDict):
     documentation: str
     code_artifacts: List[str]
     trace_links: List[dict]   # Ground truth links
+
+
+class ServerlessInstance(TypedDict):
+    """Schema for serverless component generation task instances."""
+    instance_id: str
+    codebase_readme: str        # Raw README of the host codebase
+    codebase_summary: str       # Generated summary of the host codebase
+    function_description: str   # Description of the function to generate
+    reference_function: str     # Original function source (reference)
+    language: str               # python / javascript / typescript
+    function_name: str          # File name of the function under generation
+    examples: List[dict]        # Few-shot examples: {description, code}
 
 
 class DiagramInstance(TypedDict):

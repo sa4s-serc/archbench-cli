@@ -69,7 +69,7 @@ For more information, visit: https://github.com/sa4s-serc/archbench
     infer_parser.add_argument("-m", "--model", required=True, help="Model name (e.g., gpt-4)")
     infer_parser.add_argument("-d", "--dataset_path", default=None, help="Path to dataset file (auto-downloads if not provided)")
     infer_parser.add_argument("-o", "--output_dir", default="results", help="Output directory")
-    infer_parser.add_argument("--prompt_style", default="zero_shot", choices=["zero_shot", "few_shot"])
+    infer_parser.add_argument("--prompt_style", default="zero_shot", choices=["zero_shot", "few_shot", "readme"], help="Prompt style ('readme' uses the raw codebase README; serverless task only)")
     infer_parser.add_argument("--max_tokens", type=int, default=1024)
     infer_parser.add_argument("--temperature", type=float, default=0.2)
     infer_parser.add_argument("--run_id", default=None)
@@ -182,9 +182,12 @@ For more information, visit: https://github.com/sa4s-serc/archbench
             print(f"  Evaluated: {eval_report['completed_instances']}/{eval_report['total_instances']} instances")
             print(f"  Primary metric ({eval_report['primary_metric']}): {eval_report['primary_metric_value']:.4f}")
             print(f"\nMetrics:")
+            self_reported = eval_report.get('self_reported_metrics', [])
             for metric, value in eval_report['metrics'].items():
                 if metric.endswith('_mean'):
-                    print(f"  {metric.replace('_mean', '')}: {value:.4f}")
+                    name = metric.replace('_mean', '')
+                    suffix = "  (self-reported)" if name in self_reported else ""
+                    print(f"  {name}: {value:.4f}{suffix}")
             print(f"{'='*60}\n")
 
         # Run LLM-as-a-judge if requested (optional: needs an API key)

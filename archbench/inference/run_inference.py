@@ -358,6 +358,9 @@ def extract_response(task: str, response: str) -> Any:
     elif task == "diagram":
         from archbench.tasks.diagram import dataset as diagram_dataset
         return diagram_dataset.extract_prediction(response)
+    elif task == "serverless":
+        from archbench.tasks.serverless import dataset as serverless_dataset
+        return serverless_dataset.extract_prediction(response)
     else:
         # TODO: Add other task extraction
         return response
@@ -478,6 +481,21 @@ def run_inference_single(
                 repo_name=instance_id,
                 prompt_style=prompt_style,
             )
+        elif task == "serverless":
+            from archbench.tasks.serverless import prompts as serverless_prompts
+            from archbench.constants import (
+                KEY_CODEBASE_README,
+                KEY_CODEBASE_SUMMARY,
+                KEY_FUNCTION_DESCRIPTION,
+                KEY_EXAMPLES,
+            )
+            messages = serverless_prompts.create_chat_messages(
+                function_description=instance[KEY_FUNCTION_DESCRIPTION],
+                codebase_readme=instance.get(KEY_CODEBASE_README, ""),
+                codebase_summary=instance.get(KEY_CODEBASE_SUMMARY, ""),
+                examples=instance.get(KEY_EXAMPLES, []),
+                prompt_style=prompt_style,
+            )
         else:
             # TODO: Add other task prompts
             raise NotImplementedError(f"Task {task} not yet implemented")
@@ -542,7 +560,7 @@ def run_inference_single(
 def run_inference(
     task: str,
     model: str,
-    dataset_path: str,
+    dataset_path: Optional[str] = None,
     output_dir: str = "results",
     prompt_style: str = "zero_shot",
     max_tokens: int = 1024,
@@ -560,9 +578,9 @@ def run_inference(
     Args:
         task: Task name (adr, traceability, etc.)
         model: Model name (gpt-4, claude-3-opus, etc.)
-        dataset_path: Path to dataset file
+        dataset_path: Path to dataset file (auto-downloaded when not provided)
         output_dir: Directory to save results
-        prompt_style: Prompt style (zero_shot, few_shot)
+        prompt_style: Prompt style (zero_shot, few_shot, readme)
         max_tokens: Maximum tokens to generate
         temperature: Sampling temperature
         run_id: Unique identifier for this run
@@ -598,6 +616,12 @@ def run_inference(
             dataset_path=dataset_path,
             instance_ids=instance_ids,
             ground_truth_dir=ground_truth_dir,
+        )
+    elif task == "serverless":
+        from archbench.tasks.serverless import dataset as serverless_dataset
+        dataset = serverless_dataset.load_dataset(
+            dataset_path=dataset_path,
+            instance_ids=instance_ids,
         )
     else:
         # TODO: Add other task loaders

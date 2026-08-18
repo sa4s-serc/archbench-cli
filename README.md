@@ -4,14 +4,14 @@ A benchmark for evaluating Large Language Models on Software Architecture tasks.
 
 ## Overview
 
-ArchBench provides standardized evaluation for LLMs on four software architecture tasks:
+ArchBench provides standardized evaluation for LLMs on five software architecture tasks:
 
 | Task | Description | Primary Metric |
 |------|-------------|----------------|
 | **ADR** | Architecture Decision Record generation | BERTScore F1 |
 | **Traceability** | Architecture-to-code traceability link recovery | F1 Score |
 | **Diagram** | Architecture view generation (PlantUML diagrams) | SSIM |
-| **Serverless** | Serverless component generation | Test Pass Rate |
+| **Serverless** | Serverless (FaaS) component generation | CodeBLEU |
 | **Dynamic** | Dynamic IoT service generation | CodeBERTScore |
 
 ## Installation
@@ -211,6 +211,74 @@ archbench judge \
     --predictions_path results/<run>/predictions.jsonl \
     --judge_model gpt-4o
 ```
+
+### Serverless Task
+
+Given the summary of a FaaS codebase and a description of a function to add, the
+model generates the complete function. The generated code is compared against the
+original implementation from the same repository.
+
+Metrics computed by the harness, from the generated source alone:
+
+| Metric | Description |
+|--------|-------------|
+| CodeBLEU | Similarity between the original and generated function |
+| SLOC | Source lines of code in the generated function |
+| Cyclomatic Complexity | Complexity of the generated function's control flow |
+| Cognitive Complexity | Understandability of the generated function |
+| Halstead Volume | Size in terms of operators and operands |
+
+Metrics reported by the submission, since they need the generated function to be
+checked back into its host repository and executed there:
+
+| Metric | Description |
+|--------|-------------|
+| Codebase Tests | Percentage of the host repository's test cases passed |
+| Function Tests | Percentage of the function's own test cases passed |
+
+The serverless task needs the code metric dependencies:
+
+```bash
+pip install -e ".[serverless]"   # pygount, radon, complexipy, codebleu
+```
+
+The dataset is downloaded automatically from the study artifact, so no
+`--dataset_path` is needed:
+
+```bash
+archbench inference \
+    --task serverless \
+    --model gpt-4 \
+    --output_dir results/ \
+    --evaluate
+```
+
+Three prompt styles reproduce the settings of the original study: `readme` uses
+the raw codebase README as context, `zero_shot` uses a generated codebase summary,
+and `few_shot` adds two worked example functions. Instances from single-function
+projects have no examples, so `few_shot` falls back to `zero_shot` for those.
+
+#### Reporting test pass rates
+
+The harness does not run the host repositories. Doing so would mean installing
+and executing four third-party projects on the machine running the evaluation,
+across three language toolchains, which is not something the CLI should do to a
+user's environment; it needs a sandboxed per-repository runner (**TBD**). So the
+CLI computes the static metrics above, and the two test pass rates are run on the
+submitter's side and reported in the predictions file:
+
+```json
+{"instance_id": "StackJanitor_function1", "model_name_or_path": "gpt-4", "prediction": "...", "raw_output": "...", "codebase_tests": 90.0, "function_tests": 50.0}
+```
+
+Both fields are optional. When present they are aggregated into the report and
+flagged as `self-reported` in the summary, since the harness cannot verify them;
+when absent the report simply omits them. `codebleu` is the primary metric until
+the sandboxed runner lands, because it is the strongest signal the harness
+computes on its own.
+
+Cyclomatic complexity, cognitive complexity and Halstead volume are computed for
+Python only; the JavaScript and TypeScript instances report SLOC and CodeBLEU.
 
 ## Python API
 
