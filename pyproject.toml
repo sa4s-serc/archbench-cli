@@ -61,6 +61,18 @@ diagram = [
     "scikit-image>=0.19.0",
     "image-similarity-measures>=0.3.5",
 ]
+# For serverless component generation code quality metrics
+serverless = [
+    "pygount>=3.0.0",
+    "radon>=6.0.0",
+    "complexipy>=0.3.0",
+    "codebleu>=0.6.0",
+    # CodeBLEU resolves its syntax/dataflow parsers at runtime, one package per
+    # language. The 0.21 grammars are the ones built against the tree-sitter ABI
+    # that codebleu pins (<0.23); newer grammars fail to load against it.
+    "tree-sitter-python>=0.21.0,<0.22.0",
+    "tree-sitter-javascript>=0.21.0,<0.22.0",
+]
 # For HuggingFace datasets
 datasets = [
     "datasets>=2.0.0",
@@ -73,7 +85,7 @@ dev = [
 ]
 # Full installation with everything
 all = [
-    "archbench[eval,bertscore,inference,inference-local,diagram,datasets,dev]",
+    "archbench[eval,bertscore,inference,inference-local,diagram,serverless,datasets,dev]",
 ]
 
 [project.scripts]

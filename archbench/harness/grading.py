@@ -4,7 +4,7 @@ Grading and metrics computation for ArchBench.
 Implements evaluation metrics for each task type:
 - ADR: ROUGE, BLEU, METEOR, BERTScore
 - Traceability: Precision, Recall, F1
-- Serverless: Test pass rates, CodeBLEU
+- Serverless: Code quality metrics, CodeBLEU
 - Dynamic: CodeBERTScore
 """
 
@@ -404,9 +404,13 @@ def compute_metrics(
             ground_truth_image_path=str(reference),
         )
     elif task == "serverless":
-        # TODO: Implement serverless metrics (CodeBLEU, test pass rates)
-        logger.warning("Serverless metrics not yet implemented")
-        return {}
+        from archbench.tasks.serverless import grading as serverless_grading
+        return serverless_grading.compute_serverless_metrics(
+            prediction=str(prediction),
+            reference=str(reference),
+            language=kwargs.get("language", ""),
+            test_results=kwargs.get("test_results"),
+        )
     elif task == "dynamic":
         # TODO: Implement dynamic IoT metrics (CodeBERTScore)
         logger.warning("Dynamic IoT metrics not yet implemented")

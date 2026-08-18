@@ -115,6 +115,12 @@ def run_evaluation(
             instance_ids=instance_ids,
             predictions_path=predictions_path,
         )
+    elif task == "serverless":
+        from archbench.tasks.serverless import dataset as serverless_dataset
+        dataset = serverless_dataset.load_dataset(
+            dataset_path=dataset_path,
+            instance_ids=instance_ids,
+        )
     else:
         # TODO: Add other task loaders
         dataset = load_dataset(task, dataset_path=dataset_path, instance_ids=instance_ids)
@@ -164,6 +170,19 @@ def run_evaluation(
     elif task == "traceability":
         # Batch processing for traceability
         instance_results = evaluate_traceability_batch(
+            dataset=dataset,
+            predictions=predictions,
+        )
+        for result in instance_results:
+            if result["status"] == EvalStatus.SUCCESS.value:
+                completed_ids.append(result[KEY_INSTANCE_ID])
+            elif result["status"] == EvalStatus.MISSING_PREDICTION.value:
+                missing_ids.append(result[KEY_INSTANCE_ID])
+            else:
+                error_ids.append(result[KEY_INSTANCE_ID])
+    elif task == "serverless":
+        # Batch processing for serverless (code quality metrics)
+        instance_results = evaluate_serverless_batch(
             dataset=dataset,
             predictions=predictions,
         )
@@ -512,6 +531,84 @@ def evaluate_diagram_batch(
     return results
 
 
+def evaluate_serverless_batch(
+    dataset: List[Dict],
+    predictions: Dict[str, Dict],
+) -> List[Dict]:
+    """
+    Evaluate the serverless component generation task in batch mode.
+
+    Each generated function is compared against the original implementation from
+    the same instance. Test pass rates are read off the prediction when the
+    submission reports them, since running the host repository's suite is outside
+    this harness.
+    """
+    from archbench.constants import KEY_REFERENCE_FUNCTION, KEY_LANGUAGE
+    from archbench.tasks.serverless import grading as serverless_grading
+
+    results = []
+    valid_indices = []
+    valid_preds = []
+    valid_refs = []
+    valid_languages = []
+    valid_test_results = []
+
+    for instance in dataset:
+        instance_id = instance[KEY_INSTANCE_ID]
+
+        if instance_id not in predictions:
+            results.append({
+                KEY_INSTANCE_ID: instance_id,
+                "status": EvalStatus.MISSING_PREDICTION.value,
+                "metrics": {},
+            })
+            continue
+
+        pred = predictions[instance_id]
+        prediction = pred.get(KEY_PREDICTION, "")
+        reference = instance.get(KEY_REFERENCE_FUNCTION, "")
+
+        if not prediction or not prediction.strip():
+            results.append({
+                KEY_INSTANCE_ID: instance_id,
+                "status": EvalStatus.INVALID_FORMAT.value,
+                "metrics": {},
+            })
+            continue
+
+        valid_indices.append(len(results))
+        valid_preds.append(prediction)
+        valid_refs.append(reference)
+        valid_languages.append(instance.get(KEY_LANGUAGE, ""))
+        valid_test_results.append({
+            metric: pred.get(metric)
+            for metric in serverless_grading.TEST_METRICS
+        })
+        results.append({
+            KEY_INSTANCE_ID: instance_id,
+            "status": EvalStatus.SUCCESS.value,
+            "model": pred.get(KEY_MODEL, "unknown"),
+            "metrics": {},  # Will be filled in
+        })
+
+    # Compute metrics in batch
+    if valid_preds:
+        logger.info(f"Computing code metrics for {len(valid_preds)} valid predictions...")
+        batch_metrics = serverless_grading.compute_serverless_metrics_batch(
+            predictions=valid_preds,
+            references=valid_refs,
+            languages=valid_languages,
+            test_results=valid_test_results,
+        )
+        for i, idx in enumerate(valid_indices):
+            results[idx]["metrics"] = {
+                metric: values[i]
+                for metric, values in batch_metrics.items()
+            }
+
+    return results
+
+
 def get_reference_for_task(task: str, instance: Dict) -> Any:
     """Get the reference/ground truth for a task instance."""
     if task == "adr":
@@ -522,7 +619,8 @@ def get_reference_for_task(task: str, instance: Dict) -> Any:
         from archbench.constants import KEY_GROUND_TRUTH_IMAGE
         return instance.get(KEY_GROUND_TRUTH_IMAGE, "")
     elif task == "serverless":
-        return instance.get("reference_function", "")
+        from archbench.constants import KEY_REFERENCE_FUNCTION
+        return instance.get(KEY_REFERENCE_FUNCTION, "")
     elif task == "dynamic":
         return instance.get("reference_service", "")
     else:
@@ -586,6 +684,10 @@ def make_report(
             f"{TASKS[task]['primary_metric']}_mean", 0.0
         ),
 
+        # Metrics taken from the submission rather than computed by the harness,
+        # so consumers of the report can mark them as unverified
+        "self_reported_metrics": TASKS[task].get("self_reported_metrics", []),
+
         # Validation results
         "validation": validation_result,
 
@@ -609,9 +711,18 @@ def print_summary(report: Dict) -> None:
     print(f"Completion rate: {report['completion_rate']:.1%}")
     print("-" * 60)
     print("METRICS:")
+    self_reported = report.get("self_reported_metrics", [])
     for metric, value in sorted(report["metrics"].items()):
         if "_mean" in metric:
-            print(f"  {metric.replace('_mean', '')}: {value:.4f}")
+            name = metric.replace("_mean", "")
+            suffix = "  (self-reported)" if name in self_reported else ""
+            print(f"  {name}: {value:.4f}{suffix}")
+
+    # A declared self-reported metric with no aggregate means the submission did
+    # not supply it, which is expected until a sandboxed test runner exists
+    not_reported = [m for m in self_reported if f"{m}_mean" not in report["metrics"]]
+    if not_reported:
+        print(f"  not computed by the harness, not reported: {', '.join(not_reported)}")
     print("-" * 60)
     print(f"Primary metric ({report['primary_metric']}): {report['primary_metric_value']:.4f}")
     print(f"Elapsed time: {report['elapsed_time_seconds']:.1f}s")
